@@ -1,0 +1,135 @@
+{
+ "updated": "2026-12-09",
+ "cameras": [
+  {
+   "id": "hfw1230s1",
+   "name": "2MP 불렛 (보급형)",
+   "model": "DH-IPC-HFW1230S1",
+   "type": "fixed",
+   "sensor": "1/2.8\" CMOS",
+   "resolution": "1920×1080",
+   "zoom": 1,
+   "tilt": {
+    "min": 0,
+    "max": 90
+   },
+   "lenses": [
+    {
+     "mm": 2.8,
+     "h": 101,
+     "v": 54
+    },
+    {
+     "mm": 3.6,
+     "h": 86,
+     "v": 47
+    }
+   ]
+  },
+  {
+   "id": "hfw2249tl-s-pro",
+   "name": "2MP 위즈컬러 불렛",
+   "model": "DH-IPC-HFW2249TL-S-PRO",
+   "type": "fixed",
+   "sensor": "1/2.9\" CMOS",
+   "resolution": "1920×1080",
+   "zoom": 1,
+   "tilt": {
+    "min": 0,
+    "max": 90
+   },
+   "lenses": [
+    {
+     "mm": 2.8,
+     "h": 101,
+     "v": 53
+    },
+    {
+     "mm": 3.6,
+     "h": 81,
+     "v": 44
+    },
+    {
+     "mm": 6,
+     "h": 53,
+     "v": 29
+    }
+   ]
+  },
+  {
+   "id": "sd3e205db",
+   "name": "5배줌 PTZ",
+   "model": "DH-SD3E205DB-GNY-A-PV1",
+   "type": "ptz",
+   "sensor": "1/2.8\" CMOS",
+   "resolution": "1920×1080",
+   "zoom": 5,
+   "tilt": {
+    "min": -15,
+    "max": 90
+   },
+   "lenses": [
+    {
+     "mm": 2.7,
+     "h": 99.6,
+     "v": 53
+    },
+    {
+     "mm": 13.5,
+     "h": 31.5,
+     "v": 17.8
+    }
+   ]
+  },
+  {
+   "id": "sd3d216nb",
+   "name": "16배줌 PTZ",
+   "model": "DH-SD3D216NB-GNY",
+   "type": "ptz",
+   "sensor": "1/2.8\" CMOS",
+   "resolution": "1920×1080",
+   "zoom": 16,
+   "tilt": {
+    "min": -15,
+    "max": 90
+   },
+   "lenses": [
+    {
+     "mm": 5,
+     "h": 54.4,
+     "v": 31.4
+    },
+    {
+     "mm": 80,
+     "h": 4.1,
+     "v": 2.3
+    }
+   ]
+  },
+  {
+   "id": "sd5a432mb",
+   "name": "32배줌 PTZ",
+   "model": "DH-SD5A432MB-HNR",
+   "type": "ptz",
+   "sensor": "1/2.8\" CMOS",
+   "resolution": "2560×1440",
+   "zoom": 32,
+   "tilt": {
+    "min": -15,
+    "max": 90
+   },
+   "lenses": [
+    {
+     "mm": 4.8,
+     "h": 55.81,
+     "v": 31.92
+    },
+    {
+     "mm": 154,
+     "h": 2.37,
+     "v": 1.34
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111214">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="claude:search" content="스마트폰 카메라 화면 위에 CCTV 촬영 범위를 노란 사각형으로 겹쳐 보여주는 현장용 웹 도구예요. 폰에서는 등록된 CCTV를 골라 줌 배율과 틸트 각도, 바닥 기준 보이는 거리를 확인해요. PC 관리 화면에서는 스펙서 PDF를 읽어 카메라 목록 파일을 만들어요.">
+<title>현장 CCTV 범위 보기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* VOICE: 현장 장비처럼 단단하고 분명하게
+   IDEA: 공사장 안전 표지 + 카메라 뷰파인더
+   PICTURE: 실시간 카메라 위 CCTV 범위 사각형
+   COLOUR/TYPE: 먹색 바탕, 안전 노랑 강조 / Noto Sans KR
+   LAYOUT: 폰은 전체 화면 뷰파인더, PC는 관리 표 + 편집 패널 */
+:root{--y:#ffc400;--ink:#16181b;--mut:#6b7078;--line:#e3e5e8;--bg:#f6f7f8;--red:#e5484d;--ok:#1f9d55}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;color:var(--ink);background:var(--bg);-webkit-text-size-adjust:100%}
+button,input,select{font:inherit}
+button{cursor:pointer}
+.hide{display:none!important}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ============ 현장 화면 (스마트폰, 가로 전용) ============ -->
+<style>
+#field{position:fixed;inset:0;background:#0b0c0d;color:#fff;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#1b1d20}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.chip{background:#000000a0;border:1px solid #ffffff38;color:#fff;border-radius:999px;padding:8px 14px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.chip.y{background:var(--y);color:#111;border-color:var(--y);font-weight:700}
+.side{position:absolute;top:12px;bottom:12px;z-index:3;display:flex;flex-direction:column;gap:10px;transition:opacity .2s}
+#leftCol{left:max(14px,env(safe-area-inset-left));width:min(230px,26vw);justify-content:space-between}
+#rightCol{right:max(14px,env(safe-area-inset-right));width:76px;align-items:center}
+#camBtn{flex-direction:column;align-items:flex-start;gap:0;text-align:left;border-radius:14px;padding:6px 12px;line-height:1.3;width:100%}
+#camBtn b{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+#camBtn small{max-width:100%;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.tilt{display:flex;flex-direction:column;gap:2px;text-shadow:0 1px 3px #000,0 0 10px #000c}
+#tiltVal{font-size:30px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
+#tiltVal.bad{color:#ff6b6b}
+#tiltSub{font-size:12px;opacity:.9;word-break:keep-all}
+#zoomBox{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-height:0;width:100%}
+#zoomBox.off{visibility:hidden}
+#zoom{flex:1;min-height:60px;width:36px;writing-mode:vertical-lr;direction:rtl;accent-color:var(--y);margin:0}
+#zoomLbl{font-size:13px;font-weight:700;text-align:center;line-height:1.2;text-shadow:0 1px 3px #000;font-variant-numeric:tabular-nums}
+#rightCol .chip{width:76px;padding:8px 4px;font-size:14px;border-radius:14px}
+#warn{position:absolute;left:50%;top:12px;max-width:52vw;transform:translateX(-50%);z-index:3;background:#000000b0;border:1px solid var(--y);color:var(--y);border-radius:10px;padding:5px 12px;font-size:13px;line-height:1.35;text-align:center;white-space:nowrap}
+.arw{position:absolute;z-index:3;background:#000000b0;color:#fff;border:1px solid #ffc40099;border-radius:10px;padding:5px 10px;font-size:14px;font-weight:700;white-space:nowrap;pointer-events:none}
+#arL{left:calc(max(14px,env(safe-area-inset-left)) + 4px);top:50%;transform:translateY(-50%)}
+#arR{right:104px;top:50%;transform:translateY(-50%)}
+#arU{left:50%;top:70px;transform:translateX(-50%)}
+#arD{left:50%;bottom:40px;transform:translateX(-50%)}
+#vid{transform-origin:50% 50%;transition:transform .12s linear}
+#rotate{display:none;position:absolute;inset:0;z-index:9;background:#0b0c0d;color:#fff;place-items:center;text-align:center;font-size:18px;line-height:1.6}
+@media (orientation:portrait){#rotate{display:grid}}
+#hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;font-size:12px;opacity:.75;text-shadow:0 1px 3px #000;white-space:nowrap;pointer-events:none}
+#field.clean #camBtn,#field.clean #rightCol,#field.clean #tiltSub,#field.clean #warn,#field.clean #hint{opacity:0;pointer-events:none}
+#start{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:20px;background:#0b0c0d;text-align:center}
+#start h1{font-size:26px;margin:0 0 6px;line-height:1.2}
+#start p{margin:0 0 18px;opacity:.75;font-size:15px}
+.big{background:var(--y);color:#111;border:0;border-radius:14px;padding:14px 28px;font-size:18px;font-weight:700;min-height:52px}
+.stripe{height:10px;width:180px;margin:0 auto 18px;background:repeating-linear-gradient(-45deg,var(--y) 0 12px,#111 12px 24px);border-radius:3px}
+.sheet{position:absolute;top:0;bottom:0;left:0;z-index:6;width:min(420px,60vw);overflow:auto;background:#17191c;padding:12px 14px 18px max(14px,env(safe-area-inset-left));box-shadow:10px 0 40px #000a}
+.sheet h2{font-size:18px;margin:2px 4px 8px;display:flex;justify-content:space-between;align-items:center}
+.sheet .x{background:none;border:0;color:#fff;font-size:26px;width:44px;height:44px}
+.item{border-top:1px solid #ffffff14;padding:10px 4px}
+.item .nm{font-weight:700}
+.item .md{font-size:13px;opacity:.6}
+.lens{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.lens button{border:1px solid #ffffff30;background:#ffffff0d;color:#fff;border-radius:10px;padding:8px 12px;min-height:44px;font-size:14px}
+.lens button.on{background:var(--y);color:#111;border-color:var(--y);font-weight:700}
+.badge{font-size:12px;border:1px solid #fff4;border-radius:6px;padding:1px 6px;margin-left:6px;opacity:.8}
+.sheet label{display:block;font-size:14px;opacity:.8;margin:12px 4px 4px}
+.sheet input{width:100%;padding:12px;border-radius:10px;border:1px solid #ffffff30;background:#0b0c0d;color:#fff;font-size:16px}
+.sheet .help{font-size:13px;opacity:.65;margin:6px 4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+</style>
+<section id="field" class="hide">
+  <video id="vid" playsinline muted autoplay></video>
+  <svg id="ov"></svg>
+  <div id="leftCol" class="side">
+    <button class="chip" id="camBtn"><b id="camName">카메라 선택</b><small id="camSub"></small></button>
+    <div class="tilt"><span id="tiltVal">--°</span><span id="tiltSub">틸트</span></div>
+  </div>
+  <div id="rightCol" class="side">
+    <button class="chip" id="modeBtn">범위<br>보기</button>
+    <button class="chip hide" id="lensBtn" aria-label="폰 렌즈 바꾸기">1×</button>
+    <div id="zoomBox" class="off">
+      <span id="zoomLbl"></span>
+      <input type="range" id="zoom" min="0" max="1000" value="0" aria-label="줌 배율">
+    </div>
+    <button class="chip" id="lockBtn">방향<br>고정</button>
+    <a class="chip hide" id="toAdmin" href="#admin">관리</a>
+  </div>
+  <div id="warn" class="hide"></div>
+  <div id="arL" class="arw hide"></div><div id="arR" class="arw hide"></div><div id="arU" class="arw hide"></div><div id="arD" class="arw hide"></div>
+  <div id="rotate"><div><div style="font-size:40px">⟳</div>폰을 가로로 돌려주세요<br><small style="opacity:.7">아이폰은 화면 회전 잠금을 풀어주세요</small></div></div>
+  <div id="hint">화면을 누르면 버튼을 숨기거나 다시 보여줘요</div>
+  <div id="start">
+    <div>
+      <div class="stripe"></div>
+      <h1>현장 CCTV 범위 보기</h1>
+      <p>설치할 위치에서 폰을 가로로 들고 CCTV 방향으로 비춰 보세요.</p>
+      <button class="big" id="startBtn">카메라 켜기</button>
+      <p id="startErr" style="color:var(--y);margin-top:16px"></p>
+    </div>
+  </div>
+  <div class="sheet hide" id="listSheet">
+    <h2>CCTV 목록 <button class="x" data-close aria-label="닫기">×</button></h2>
+    <div id="phoneBox" class="hide" style="margin:0 4px 8px">
+      <label for="phoneSel" style="margin:0 0 4px">내 폰 기종 <span id="phoneNote" style="opacity:.7"></span></label>
+      <select id="phoneSel" style="width:100%;padding:11px;border-radius:10px;border:1px solid #ffffff30;background:#0b0c0d;color:#fff;font-size:16px"></select>
+    </div>
+    <div id="list"></div>
+    <p class="help" id="fovInfo" style="margin-top:14px"></p>
+  </div>
+</section>
+
+<!-- ============ 관리 화면 (PC) ============ -->
+<style>
+#admin{max-width:1240px;margin:0 auto;padding:24px max(4vw,16px) 60px}
+.ahead{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;border-bottom:3px solid var(--ink);padding-bottom:14px;margin-bottom:20px}
+.ahead h1{margin:0;font-size:34px;line-height:1.1}
+.ahead p{margin:4px 0 0;color:var(--mut)}
+.ahead .tape{display:block;height:8px;width:120px;margin-bottom:12px;background:repeating-linear-gradient(-45deg,var(--y) 0 10px,var(--ink) 10px 20px)}
+.btn{border:1px solid var(--ink);background:#fff;color:var(--ink);border-radius:10px;padding:10px 16px;min-height:44px;font-weight:500}
+.btn.p{background:var(--ink);color:#fff}
+.btn.y{background:var(--y);border-color:var(--y);color:#111;font-weight:700}
+.btn.s{min-height:36px;padding:6px 12px;font-size:14px}
+.btn:disabled{opacity:.4;cursor:default}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{font-size:18px;margin:0 0 12px}
+#drop{border:2px dashed #c8ccd1;border-radius:14px;padding:26px;text-align:center;background:#fff;margin-bottom:16px;transition:background .15s}
+#drop.over{background:#fff7d6;border-color:var(--y)}
+#drop b{font-size:18px}
+#drop p{margin:6px 0 12px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:500;color:var(--mut);font-size:13px;border-bottom:1px solid var(--line);padding:8px 6px}
+td{border-bottom:1px solid var(--line);padding:10px 6px;vertical-align:top}
+td .m{color:var(--mut);font-size:13px}
+td.act{white-space:nowrap;text-align:right}
+.tag{display:inline-block;font-size:12px;border-radius:6px;padding:1px 7px;background:#eef0f2}
+.tag.ptz{background:#fff1bf}
+.f label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+.f input,.f select{width:100%;padding:10px;border:1px solid #cfd3d8;border-radius:8px;font-size:16px;background:#fff}
+.f input:focus,.f select:focus,.btn:focus-visible{outline:3px solid var(--y);outline-offset:1px}
+.f .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.f .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.lrow{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr)) 36px;gap:6px;align-items:center;margin-top:6px}
+.lrow span{font-size:13px;color:var(--mut)}
+.lrow button{border:0;background:none;font-size:20px;color:var(--mut);height:36px}
+.msg{padding:10px 12px;border-radius:10px;margin:10px 0;font-size:14px}
+.msg.ok{background:#e7f6ec;color:#14532d}.msg.err{background:#fdecec;color:#7f1d1d}.msg.info{background:#fff7d6;color:#5b4500}
+.dirty{color:#b45309;font-weight:700}
+details summary{cursor:pointer;font-weight:700;padding:4px 0}
+.help2{font-size:13px;color:var(--mut)}
+</style>
+<section id="admin" class="hide">
+  <div class="ahead">
+    <div><span class="tape"></span><h1>현장 CCTV 범위 보기 · 관리</h1><p>스펙서 PDF로 카메라를 추가하고 목록 파일을 저장한 뒤, 앱을 다시 빌드하면 폰에 나와요.</p></div>
+    <div class="row" style="gap:8px">
+      <span id="dirty" class="dirty hide">저장 안 된 변경 있음</span>
+      <a class="btn" href="#field">현장 화면 미리보기</a>
+      <button class="btn" id="openList">목록 파일 열기</button>
+      <button class="btn y" id="saveList">목록 파일 저장</button>
+    </div>
+  </div>
+  <div id="aMsg"></div>
+  <div class="grid">
+    <div>
+      <div id="drop">
+        <b>스펙서 PDF를 여기에 끌어다 놓으세요</b>
+        <p>모델명, 화각, 줌 배율, 틸트 범위를 자동으로 읽어요. 저장 전에 확인하고 고칠 수 있어요.</p>
+        <label class="btn p">PDF 파일 고르기<input type="file" id="pdfIn" accept="application/pdf" multiple hidden></label>
+        <button class="btn" id="newBtn" style="margin-left:6px">직접 입력</button>
+      </div>
+      <div class="card">
+        <h2>카메라 목록 <span class="help2" id="cnt"></span></h2>
+        <div style="overflow-x:auto"><table>
+          <thead><tr><th>이름 / 모델</th><th>종류</th><th>화각 (수평 × 수직)</th><th>틸트</th><th></th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table></div>
+      </div>
+    </div>
+    <div>
+      <div class="card f hide" id="editor">
+        <h2 id="edTitle">카메라 편집</h2>
+        <div id="edNote"></div>
+        <label for="eName">표시 이름 (폰 목록에 보이는 이름)</label><input id="eName">
+        <label for="eModel">모델명</label><input id="eModel">
+        <div class="g2">
+          <div><label for="eType">종류</label><select id="eType"><option value="fixed">고정 렌즈 (불렛·돔)</option><option value="ptz">PTZ (회전·줌)</option><option value="varifocal">가변 렌즈 (전동 줌)</option></select></div>
+          <div id="zWrap"><label for="eZoom">광학 줌 배율</label><input id="eZoom" type="number" step="0.1" min="1"></div>
+        </div>
+        <div class="g2">
+          <div><label for="eSensor">센서</label><input id="eSensor"></div>
+          <div><label for="eRes">최대 해상도</label><input id="eRes"></div>
+        </div>
+        <div class="g2">
+          <div><label for="eTmin">틸트 최소 (°, 위쪽은 −)</label><input id="eTmin" type="number"></div>
+          <div><label for="eTmax">틸트 최대 (°, 아래쪽)</label><input id="eTmax" type="number"></div>
+        </div>
+        <label id="lensLbl">렌즈별 화각</label>
+        <div class="lrow"><span>렌즈 (mm)</span><span>수평 °</span><span>수직 °</span><span></span><span></span></div>
+        <div id="lenses"></div>
+        <button class="btn s" id="addLens" style="margin-top:8px">+ 렌즈 추가</button>
+        <div class="row" style="margin-top:18px;gap:8px">
+          <button class="btn p" id="edSave">목록에 반영</button>
+          <button class="btn" id="edCancel">취소</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h2>앱에 넣는 순서</h2>
+        <ol class="help2" style="padding-left:18px;margin:0;line-height:1.8">
+          <li>위의 <b>목록 파일 열기</b>로 <code>app\src\main\assets\cameras.json</code> 을 열어요. (처음 한 번)</li>
+          <li>스펙서 PDF를 넣고 값을 확인한 뒤 <b>목록에 반영</b>을 눌러요.</li>
+          <li><b>목록 파일 저장</b>을 누르면 그 파일에 바로 저장돼요.</li>
+          <li><b>앱:</b> Android Studio에서 APK를 다시 만들어 설치해요.<br><b>웹:</b> 저장한 cameras.json 을 GitHub 저장소에 올리면 링크에 반영돼요.</li>
+        </ol>
+        <p class="help2" id="fileState" style="margin-top:10px"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="mobileOnly" class="hide" style="padding:40px 24px;text-align:center">
+  <h1 style="font-size:24px">관리 화면은 PC에서만 열 수 있어요</h1>
+  <p style="color:var(--mut)">카메라 추가·수정은 PC에서 해주세요.</p>
+  <a class="btn y" href="#field" style="display:inline-block;margin-top:12px;text-decoration:none">현장 화면으로</a>
+</section>
+
+<script>
+// ---------- 기본 카메라 목록 (cameras.json 을 못 읽을 때만 사용) ----------
+const SEED = {"updated":"2026-12-09","cameras":[{"id":"hfw1230s1","name":"2MP 불렛 (보급형)","model":"DH-IPC-HFW1230S1","type":"fixed","sensor":"1/2.8\" CMOS","resolution":"1920×1080","zoom":1,"tilt":{"min":0,"max":90},"lenses":[{"mm":2.8,"h":101,"v":54},{"mm":3.6,"h":86,"v":47}]},{"id":"hfw2249tl-s-pro","name":"2MP 위즈컬러 불렛","model":"DH-IPC-HFW2249TL-S-PRO","type":"fixed","sensor":"1/2.9\" CMOS","resolution":"1920×1080","zoom":1,"tilt":{"min":0,"max":90},"lenses":[{"mm":2.8,"h":101,"v":53},{"mm":3.6,"h":81,"v":44},{"mm":6,"h":53,"v":29}]},{"id":"sd3e205db","name":"5배줌 PTZ","model":"DH-SD3E205DB-GNY-A-PV1","type":"ptz","sensor":"1/2.8\" CMOS","resolution":"1920×1080","zoom":5,"tilt":{"min":-15,"max":90},"lenses":[{"mm":2.7,"h":99.6,"v":53},{"mm":13.5,"h":31.5,"v":17.8}]},{"id":"sd3d216nb","name":"16배줌 PTZ","model":"DH-SD3D216NB-GNY","type":"ptz","sensor":"1/2.8\" CMOS","resolution":"1920×1080","zoom":16,"tilt":{"min":-15,"max":90},"lenses":[{"mm":5,"h":54.4,"v":31.4},{"mm":80,"h":4.1,"v":2.3}]},{"id":"sd5a432mb","name":"32배줌 PTZ","model":"DH-SD5A432MB-HNR","type":"ptz","sensor":"1/2.8\" CMOS","resolution":"2560×1440","zoom":32,"tilt":{"min":-15,"max":90},"lenses":[{"mm":4.8,"h":55.81,"v":31.92},{"mm":154,"h":2.37,"v":1.34}]}]};
+</script>
+<script id="parserScript">
+// ---------- 스펙서 텍스트 → 카메라 정보 (Dahua 형식 기준) ----------
+function parseSpec(raw){
+  const t = raw.replace(/[–—−]/g,'-').replace(/\u00a0/g,' ').replace(/[ \t]+/g,' ');
+  const num = s => s==null ? null : parseFloat(s);
+  const out = {model:'', type:'fixed', sensor:'', resolution:'', zoom:1, tilt:{min:0,max:90}, lenses:[], note:''};
+  const counts = {};
+  for(const m of t.matchAll(/\b(DHI?-(?:IPC|SD|PTZ|HAC|TPC|PSDW|IPMECD)[A-Z0-9-]*[A-Z0-9])/g)) counts[m[1]] = (counts[m[1]]||0)+1;
+  out.model = Object.keys(counts).sort((a,b)=>counts[b]-counts[a])[0] || '';
+  let m;
+  if(m = t.match(/Image Sensor\s+([0-9./]+"?\s*(?:CMOS|CCD)?)/i)) out.sensor = m[1].trim();
+  if(m = t.match(/Max\.? Resolution\s+(\d{3,5})\s*\(H\)\s*[×x]\s*(\d{3,5})/i)) out.resolution = m[1]+'×'+m[2];
+  const oz = t.match(/Optical Zoom\s+(\d+(?:\.\d+)?)\s*[×x]/i);
+  if(oz){
+    out.zoom = num(oz[1]);
+    out.type = /PTZ|Pan\/Tilt Range/i.test(t) ? 'ptz' : 'varifocal';
+    const fl = t.match(/Focal Length\s+([\d.]+)\s*mm\s*-\s*([\d.]+)\s*mm/i);
+    const fov = t.slice(Math.max(0,t.search(/Field of View/i)));
+    const h = fov.match(/H:\s*([\d.]+)°?\s*-\s*([\d.]+)°/);
+    const v = fov.match(/V:\s*([\d.]+)°?\s*-\s*([\d.]+)°/);
+    const d = fov.match(/D:\s*([\d.]+)°?\s*-\s*([\d.]+)°/);
+    out.lenses = [
+      {mm: fl?num(fl[1]):null, h: h?num(h[1]):null, v: v?num(v[1]):null},
+      {mm: fl?num(fl[2]):null, h: h?num(h[2]):null, v: v?num(v[2]):null}
+    ];
+    for(const L of out.lenses){
+      if(L.h==null && L.v!=null){ L.h = +fromRatio(L.v, 16/9).toFixed(1); out.note='수평 화각이 스펙서에 없어 16:9 비율로 계산했어요.'; }
+      if(L.v==null && L.h!=null){ L.v = +fromRatio(L.h, 9/16).toFixed(1); out.note='수직 화각이 스펙서에 없어 16:9 비율로 계산했어요.'; }
+    }
+    if(!h && !v) out.note = d ? '대각 화각만 있어요. 수평·수직 화각을 직접 넣어주세요.' : '화각을 찾지 못했어요. 직접 넣어주세요.';
+  } else {
+    for(const x of t.matchAll(/(\d+(?:\.\d+)?)\s*mm\s*:\s*H:\s*([\d.]+)°\s*;?\s*V:\s*([\d.]+)°/g))
+      if(!out.lenses.some(l=>l.mm===num(x[1]))) out.lenses.push({mm:num(x[1]), h:num(x[2]), v:num(x[3])});
+    if(!out.lenses.length){
+      const h = t.match(/Field of View[\s\S]{0,40}?H:\s*([\d.]+)°/i), v = t.match(/Field of View[\s\S]{0,60}?V:\s*([\d.]+)°/i);
+      const fl = t.match(/Focal Length\s+([\d.]+)\s*mm/i);
+      if(h) out.lenses.push({mm: fl?num(fl[1]):null, h:num(h[1]), v: v?num(v[1]):+fromRatio(num(h[1]),9/16).toFixed(1)});
+      else out.note = '화각을 찾지 못했어요. 직접 넣어주세요.';
+    }
+    out.lenses.sort((a,b)=>a.mm-b.mm);
+  }
+  for(const x of t.matchAll(/Tilt:\s*(-?\s*\d+(?:\.\d+)?)°?\s*(?:to|-)\s*\+?(\d+(?:\.\d+)?)°(?!\s*\/\s*s)/gi)){
+    out.tilt = {min: num(x[1].replace(/\s/g,'')), max: num(x[2])}; break;
+  }
+  return out;
+}
+function fromRatio(deg, ratio){ return 2*Math.atan(Math.tan(deg*Math.PI/360)*ratio)*180/Math.PI; }
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R = Math.PI/180;
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('cctvfov.'+k); return v==null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem('cctvfov.'+k, JSON.stringify(v)); }catch(e){} }
+};
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+let data = {updated:'', cameras:[]};
+
+// ---------- 카메라 목록 읽기 ----------
+async function loadCameras(){
+  if(location.protocol === 'file:') return null;
+  try{
+    const r = await fetch('cameras.json?t=' + Date.now(), {cache:'no-store'});
+    if(r.ok) return await r.json();
+  }catch(e){}
+  return JSON.parse(JSON.stringify(SEED));
+}
+
+// ---------- 화각 계산 ----------
+// 줌 배율 z 에서 수평/수직 화각: 광각·망원 끝 값을 로그 보간
+function fovAt(cam, lensIdx, z){
+  const L = cam.lenses || [];
+  if(!L.length) return {h:60, v:34, mm:null};
+  if(cam.type === 'fixed' || L.length < 2) { const x = L[Math.min(lensIdx, L.length-1)]; return {h:x.h, v:x.v, mm:x.mm}; }
+  const W = L[0], T = L[L.length-1], Z = Math.max(1.0001, cam.zoom || (T.mm && W.mm ? T.mm/W.mm : 1));
+  const u = Math.log(Math.max(1, Math.min(z, Z))) / Math.log(Z);
+  const tw = k => Math.tan(W[k]*R/2), tt = k => Math.tan(T[k]*R/2);
+  const ang = k => 2*Math.atan(tw(k) * Math.pow(tt(k)/tw(k), u)) / R;
+  return {h: ang('h'), v: ang('v'), mm: W.mm && T.mm ? W.mm * Math.pow(T.mm/W.mm, u) : null};
+}
+
+// ================= 현장 화면 =================
+const F = {
+  sel: store.get('sel', null), zoomU: 0, mode: 'range',
+  phoneFov: 68, fovSource: '기본값',
+  cur: null,          // 지금 폰 카메라 방향 {f, r, u} (세계 좌표)
+  anchor: null,       // 방향 고정 시 CCTV 방향 {yaw, elev}
+  raf: 0
+};
+const vid = $('vid'), ov = $('ov');
+function cam(){ return data.cameras.find(c => c.id === F.sel?.id) || data.cameras[0]; }
+function curZoom(c){ const Z = Math.max(1, c.zoom || 1); return Math.pow(Z, F.zoomU); }
+
+// 앱이 알려주는 폰 후면 카메라들의 화각 (긴 쪽 기준). 못 받으면 68°
+F.native = [];      // [{id, h, v}] 앱이 읽은 후면 카메라들
+F.lenses = [];      // [{deviceId, id, h, label}] 화면에서 실제로 열 수 있는 렌즈들 (넓은 순)
+F.lensIdx = -1; F.manualLens = false; F.stream = null;
+try{
+  if(window.AndroidCam && window.AndroidCam.backCameras){
+    const arr = JSON.parse(window.AndroidCam.backCameras());
+    F.native = arr.filter(x => x.h > 20 && x.h < 160);
+  }
+  if(F.native.length){ F.phoneFov = F.native[0].h; F.fovSource = '자동'; }
+}catch(e){}
+// ---- 웹에서 쓰는 폰 기종 목록 (35mm 환산 초점거리, 대략값) ----
+F.isApp = !!(window.AndroidCam && window.AndroidCam.backCameras);
+const eqFov = mm => 2*Math.atan(17.31/mm)/R;   // 4:3 센서 긴 쪽 화각
+const PHONES = [
+  {id:'s25u', name:'갤럭시 S25 울트라', code:/SM-S938/, uw:13, main:23, tele:[67, 111]},
+  {id:'s24u', name:'갤럭시 S24 울트라', code:/SM-S928/, uw:13, main:23, tele:[67, 111]},
+  {id:'s23u', name:'갤럭시 S23 울트라', code:/SM-S918/, uw:13, main:23, tele:[69, 230]},
+  {id:'s2x',  name:'갤럭시 S23·S24·S25 (일반·플러스)', code:/SM-S9(1|2|3)[16]/, uw:13, main:24, tele:[70]},
+  {id:'zfold',name:'갤럭시 Z 폴드·플립', code:/SM-F/, uw:13, main:23, tele:[]},
+  {id:'ga',   name:'갤럭시 A·M 시리즈', code:/SM-[AM]/, uw:13, main:26, tele:[]},
+  {id:'ip16pro', name:'아이폰 15 Pro Max·16 Pro', uw:13, main:24, tele:[120]},
+  {id:'ip15pro', name:'아이폰 15 Pro', uw:13, main:24, tele:[77]},
+  {id:'ip',   name:'아이폰 (일반·Plus)', uw:13, main:26, tele:[]},
+  {id:'etc',  name:'기타 / 모름', uw:13, main:26, tele:[]}
+];
+F.phone = PHONES.find(x => x.id === store.get('phone', '')) || null;
+async function guessPhone(){
+  if(F.phone || F.isApp) return;
+  try{
+    let model = '';
+    if(navigator.userAgentData?.getHighEntropyValues) model = (await navigator.userAgentData.getHighEntropyValues(['model'])).model || '';
+    if(!model){ const m = /(SM-[A-Z0-9]+)/.exec(navigator.userAgent); if(m) model = m[1]; }
+    const hit = PHONES.find(x => x.code && x.code.test(model));
+    if(hit){ F.phone = hit; F.phoneGuessed = true; }
+  }catch(e){}
+}
+function webNative(){
+  const P = F.phone || PHONES[PHONES.length-1];
+  const out = [{id:'main', h: eqFov(P.main)}, {id:'uw', h: eqFov(P.uw)}];
+  P.tele.forEach((mm, i) => out.push({id:'tele' + i, h: eqFov(mm)}));
+  return out;
+}
+if(!F.isApp){ F.native = webNative(); F.phoneFov = F.native[0].h; F.fovSource = '기종 목록'; }
+const mainH = () => (F.native.find(x => x.id === '0' || x.id === 'main') || F.native[0] || {h: F.phoneFov}).h;
+const zoomName = h => { const z = Math.tan(mainH()*R/2) / Math.tan(h*R/2); return (z < 0.95 || z > 1.05) ? (z < 1 ? z.toFixed(1) : Math.round(z)) + '×' : '1×'; };
+
+// 렌즈 목록 만들기: 브라우저 카메라 이름 "camera2 2, facing back" 의 번호와 앱이 읽은 카메라 번호를 짝지어요
+async function buildLenses(){
+  try{
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const out = [];
+    const backs = devs.filter(d => /back|rear|후면|environment/i.test(d.label || ''));
+    for(const d of devs){
+      const lb = d.label || '';
+      let nat = null;
+      if(F.isApp){
+        const m = /camera2?\s*(\d+)/i.exec(lb);
+        nat = m && F.native.find(x => x.id === m[1]);
+      } else if(/dual|triple|듀얼|트리플/i.test(lb)){
+        nat = null;                                   // 아이폰의 묶음 카메라는 건너뛰어요
+      } else if(/ultra ?wide|초광각/i.test(lb)){
+        nat = F.native.find(x => x.id === 'uw');
+      } else if(/telephoto|망원/i.test(lb)){
+        nat = F.native.find(x => x.id === 'tele0');
+      } else if(/camera2?\s*0\b/i.test(lb) || (/back|후면/i.test(lb) && !/camera2?\s*\d/i.test(lb)) || (backs.length === 1 && backs[0] === d)){
+        nat = F.native.find(x => x.id === 'main');    // 기본(1×) 카메라
+      }
+      if(nat) out.push({deviceId: d.deviceId, id: nat.id, h: nat.h});
+    }
+    // 같은 화각(±1.5°)은 하나만
+    out.sort((a, b) => b.h - a.h);
+    F.lenses = out.filter((x, i) => !out.slice(0, i).some(y => Math.abs(y.h - x.h) < 1.5));
+    F.lenses.forEach(x => x.label = zoomName(x.h));
+  }catch(e){ F.lenses = []; }
+  const cur = F.stream && F.stream.getVideoTracks()[0];
+  const curId = cur && cur.getSettings && cur.getSettings().deviceId;
+  F.lensIdx = F.lenses.findIndex(x => x.deviceId === curId);
+  if(F.lensIdx >= 0){ F.phoneFov = F.lenses[F.lensIdx].h; F.fovSource = F.isApp ? '자동' : '기종 목록'; }
+  else if(!F.isApp){ F.phoneFov = mainH(); F.fovSource = '기종 목록'; }
+  updateLensBtn();
+}
+function updateLensBtn(){
+  const b = $('lensBtn');
+  b.classList.toggle('hide', F.lenses.length < 2);
+  b.textContent = F.lensIdx >= 0 ? F.lenses[F.lensIdx].label : '렌즈';
+}
+async function openLens(i){
+  const L = F.lenses[i]; if(!L || i === F.lensIdx) return;
+  try{
+    if(F.stream) F.stream.getTracks().forEach(t => t.stop());
+    const st = await navigator.mediaDevices.getUserMedia({audio:false, video:{deviceId:{exact: L.deviceId}, width:{ideal:1920}, height:{ideal:1080}}});
+    F.stream = st; vid.srcObject = st; await vid.play().catch(()=>{});
+    F.lensIdx = i; F.phoneFov = L.h; F.fovSource = F.isApp ? '자동' : '기종 목록';
+  }catch(e){
+    // 실패하면 기본 카메라로 되돌려요
+    try{
+      const st = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}});
+      F.stream = st; vid.srcObject = st; await vid.play().catch(()=>{});
+    }catch(e2){}
+    await buildLenses();
+  }
+  updateLensBtn(); drawField();
+}
+// CCTV 범위가 다 들어오는 렌즈 중 가장 좁은 것(화질이 가장 좋은 것)을 골라요
+function autoLens(){
+  if(F.manualLens || F.lenses.length < 2) return;
+  const c = cam(); if(!c) return;
+  const fv = fovAt(c, F.sel?.lens || 0, curZoom(c));
+  const W = ov.clientWidth || 800, H = ov.clientHeight || 400;
+  const fits = x => {
+    const sh = 2*Math.atan(Math.tan(x.h*R/2) * Math.min(1, H/W))/R;
+    return x.h >= fv.h*1.04 && sh >= fv.v*1.04;
+  };
+  let best = F.lenses.length - 1;
+  while(best > 0 && !fits(F.lenses[best])) best--;
+  openLens(best);
+}
+
+function geometry(){
+  const W = ov.clientWidth, H = ov.clientHeight;
+  const vw = vid.videoWidth || W, vh = vid.videoHeight || H;
+  const s = Math.max(W/vw, H/vh);
+  const f = (Math.max(vw, vh)/2) / Math.tan(F.phoneFov*R/2);
+  return {W, H, Fpx: f*s};
+}
+
+// ---- 벡터 계산 ----
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0]/l, a[1]/l, a[2]/l]; };
+const yawOf = v => Math.atan2(v[0], v[1]) / R;
+const elevOf = v => Math.asin(Math.max(-1, Math.min(1, v[2]))) / R;
+const wrap = d => ((d + 540) % 360) - 180;
+function screenAngle(){
+  const a = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+  return ((a % 360) + 360) % 360;
+}
+// 방향 센서 → 폰 카메라의 앞·오른쪽·위 방향 (세계 좌표: x 동, y 북, z 위)
+function orientToFrame(al, be, ga){
+  const a = al*R, b = be*R, g = ga*R;
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
+  const M = [
+    [ca*cg - sa*sb*sg, -sa*cb, ca*sg + sa*sb*cg],
+    [sa*cg + ca*sb*sg,  ca*cb, sa*sg - ca*sb*cg],
+    [-cb*sg,            sb,    cb*cg]
+  ];
+  const mul = v => [M[0][0]*v[0]+M[0][1]*v[1]+M[0][2]*v[2], M[1][0]*v[0]+M[1][1]*v[1]+M[1][2]*v[2], M[2][0]*v[0]+M[2][1]*v[1]+M[2][2]*v[2]];
+  const t = screenAngle()*R;
+  return { f: mul([0, 0, -1]), r: mul([Math.cos(t), -Math.sin(t), 0]), u: mul([Math.sin(t), Math.cos(t), 0]) };
+}
+// CCTV 방향(롤 없음) → 앞·오른쪽·위
+function cctvFrame(yaw, elev){
+  const y = yaw*R, e = elev*R;
+  const f = [Math.cos(e)*Math.sin(y), Math.cos(e)*Math.cos(y), Math.sin(e)];
+  const r = [Math.cos(y), -Math.sin(y), 0];
+  return {f, r, u: cross(r, f)};
+}
+
+function drawField(){
+  const c = cam(); if(!c) return;
+  const {W, H, Fpx} = geometry();
+  const fv = fovAt(c, F.sel?.lens || 0, curZoom(c));
+  const cx = W/2, cy = H/2;
+  const sw = 2*Math.atan((W/2)/Fpx)/R, sh = 2*Math.atan((H/2)/Fpx)/R;
+  const th = Math.tan(fv.h*R/2), tv = Math.tan(fv.v*R/2);
+  const warn = $('warn'), arrows = {L: $('arL'), R: $('arR'), U: $('arU'), D: $('arD')};
+  Object.values(arrows).forEach(a => a.classList.add('hide'));
+  let svg = '', warnText = '';
+
+  if(F.mode === 'screen'){
+    // CCTV 화면 모드: 폰 화면을 확대해서 CCTV가 보는 장면처럼
+    const k = Math.max(1, Math.tan(sw*R/2) / th);
+    vid.style.transform = k > 1.001 ? `scale(${k})` : '';
+    const hh = Math.min(H/2, Fpx*k*tv);
+    if(hh < H/2 - 1) svg += `<path fill="#000" fill-opacity=".6" d="M0,0H${W}V${cy-hh}H0Z M0,${cy+hh}H${W}V${H}H0Z"/>`;
+    svg += `<path stroke="#ffc400" stroke-width="2" d="M0,${cy-hh}H${W}M0,${cy+hh}H${W}"/>`;
+    if(k <= 1.001) warnText = `CCTV가 폰 카메라보다 넓어요<br>화면 밖 좌우 +${Math.round((fv.h - sw)/2)}° 더 보여요`;
+    else if(k > 8) warnText = `확대 ×${k.toFixed(1)} · 화질은 실제보다 흐려요`;
+  } else {
+    vid.style.transform = '';
+    // 범위 모드: CCTV 범위 테두리를 폰 화면에 투영
+    const P = F.cur || {f:[0,1,0], r:[1,0,0], u:[0,0,1]};
+    const C = F.anchor ? cctvFrame(F.anchor.yaw, F.anchor.elev) : P;
+    const ray = (a, b) => norm([C.f[0] + a*th*C.r[0] + b*tv*C.u[0], C.f[1] + a*th*C.r[1] + b*tv*C.u[1], C.f[2] + a*th*C.r[2] + b*tv*C.u[2]]);
+    const proj = v => { const z = dot(v, P.f); if(z < 0.05) return null; return [cx + Fpx*dot(v, P.r)/z, cy - Fpx*dot(v, P.u)/z]; };
+    // 테두리를 따라 점을 찍어 선으로
+    const N = 24, edge = [];
+    const corners = [[-1,1],[1,1],[1,-1],[-1,-1]];
+    for(let i = 0; i < 4; i++){
+      const [a0, b0] = corners[i], [a1, b1] = corners[(i+1)%4];
+      for(let j = 0; j < N; j++){ const t = j/N; edge.push(proj(ray(a0 + (a1-a0)*t, b0 + (b1-b0)*t))); }
+    }
+    edge.push(edge[0]);
+    let d = '', pen = false, allIn = true;
+    for(const p of edge){
+      if(!p){ pen = false; allIn = false; continue; }
+      const q = [Math.max(-5000, Math.min(5000, p[0])), Math.max(-5000, Math.min(5000, p[1]))];
+      d += (pen ? 'L' : 'M') + q[0].toFixed(1) + ',' + q[1].toFixed(1); pen = true;
+    }
+    if(allIn) svg += `<path fill="#000" fill-opacity=".45" fill-rule="evenodd" d="M0,0H${W}V${H}H0Z ${d}Z"/>`;
+    svg += `<path fill="none" stroke="#ffc400" stroke-width="3" stroke-linejoin="round" d="${d}"/>`;
+    // 모서리 강조
+    const L = 0.18;
+    for(const [a, b] of corners){
+      const p0 = proj(ray(a, b)), p1 = proj(ray(a - a*L, b)), p2 = proj(ray(a, b - b*L));
+      if(p0 && p1 && p2) svg += `<path fill="none" stroke="#ffc400" stroke-width="6" stroke-linecap="round" d="M${p1[0]},${p1[1]}L${p0[0]},${p0[1]}L${p2[0]},${p2[1]}"/>`;
+    }
+    // 화면 밖 범위 안내
+    if(F.anchor && F.cur){
+      const py = yawOf(P.f), pe = elevOf(P.f);
+      const leftGap = wrap(py - (F.anchor.yaw - fv.h/2)) - sw/2;   // 왼쪽 끝까지 더 돌려야 하는 각도
+      const rightGap = wrap((F.anchor.yaw + fv.h/2) - py) - sw/2;
+      const upGap = (F.anchor.elev + fv.v/2) - (pe + sh/2);
+      const downGap = (pe - sh/2) - (F.anchor.elev - fv.v/2);
+      if(leftGap > 1) { arrows.L.textContent = `← 왼쪽 끝 ${Math.round(leftGap)}°`; arrows.L.classList.remove('hide'); }
+      if(rightGap > 1){ arrows.R.textContent = `오른쪽 끝 ${Math.round(rightGap)}° →`; arrows.R.classList.remove('hide'); }
+      if(upGap > 1)   { arrows.U.textContent = `↑ 위쪽 끝 ${Math.round(upGap)}°`; arrows.U.classList.remove('hide'); }
+      if(downGap > 1) { arrows.D.textContent = `↓ 아래쪽 끝 ${Math.round(downGap)}°`; arrows.D.classList.remove('hide'); }
+    } else {
+      const parts = [];
+      if(fv.h > sw + 0.5) parts.push(`좌우 +${Math.round((fv.h - sw)/2)}°`);
+      if(fv.v > sh + 0.5) parts.push(`상하 +${Math.round((fv.v - sh)/2)}°`);
+      if(parts.length) warnText = `화면보다 넓어요 · ${parts.join(' · ')}<br>방향 고정 후 폰을 돌려보세요`;
+    }
+  }
+  svg += `<path stroke="#fff" stroke-opacity=".85" stroke-width="1.5" d="M${cx-12},${cy}H${cx+12}M${cx},${cy-12}V${cy+12}"/>`;
+  ov.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  ov.innerHTML = svg;
+  if(warnText){ warn.innerHTML = warnText; warn.classList.remove('hide'); } else warn.classList.add('hide');
+
+  $('camName').textContent = c.name || c.model;
+  $('camSub').textContent = c.type === 'fixed' ? `${fv.mm ?? '-'}mm · ${Math.round(fv.h)}°×${Math.round(fv.v)}°` : `수평 ${fv.h.toFixed(1)}° · 수직 ${fv.v.toFixed(1)}°`;
+  const zb = $('zoomBox');
+  if(c.type !== 'fixed' && (c.zoom||1) > 1){ zb.classList.remove('off'); $('zoomLbl').innerHTML = `×${curZoom(c).toFixed(1)}` + (fv.mm ? `<br>${fv.mm.toFixed(1)}mm` : ''); }
+  else zb.classList.add('off');
+  drawTilt(c);
+}
+
+function drawTilt(c){
+  const t = F.anchor ? -F.anchor.elev : (F.cur ? -elevOf(F.cur.f) : null);
+  const tvEl = $('tiltVal'), sub = $('tiltSub');
+  const tr = c.tilt || {min:0, max:90};
+  if(t == null){ tvEl.textContent = '--°'; sub.textContent = '기울기 센서를 기다리는 중'; return; }
+  const r = Math.round(t);
+  tvEl.textContent = r === 0 ? '수평 0°' : (r > 0 ? `아래로 ${r}°` : `위로 ${-r}°`);
+  const bad = t < tr.min - 0.5 || t > tr.max + 0.5;
+  tvEl.classList.toggle('bad', bad);
+  const rng = `틸트 ${tr.min < 0 ? '위로 '+(-tr.min) : (tr.min ? '아래로 '+tr.min : '0')}° ~ 아래로 ${tr.max}°`;
+  sub.textContent = (F.anchor ? '방향 고정됨 · ' : '') + (bad ? '범위 벗어남 · ' : '') + rng;
+}
+
+function onOrient(e){
+  if(e.beta == null || e.gamma == null) return;
+  const fr = orientToFrame(e.alpha || 0, e.beta, e.gamma);
+  F.hasYaw = e.alpha != null;
+  if(!F.cur) F.cur = fr;
+  else {
+    const k = 0.35, mix = (a, b) => norm([a[0] + (b[0]-a[0])*k, a[1] + (b[1]-a[1])*k, a[2] + (b[2]-a[2])*k]);
+    F.cur = {f: mix(F.cur.f, fr.f), r: mix(F.cur.r, fr.r), u: mix(F.cur.u, fr.u)};
+  }
+  if(!F.raf) F.raf = requestAnimationFrame(() => { F.raf = 0; drawField(); });
+}
+
+async function startField(){
+  $('startErr').textContent = '';
+  if(!F.isApp){
+    await guessPhone(); F.native = webNative(); F.phoneFov = mainH();
+    try{ if(!window.matchMedia('(display-mode: standalone)').matches) await document.documentElement.requestFullscreen?.(); }catch(e){}
+    try{ await screen.orientation?.lock?.('landscape'); }catch(e){}
+  }
+  try{
+    if(typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+      const p = await DeviceOrientationEvent.requestPermission().catch(() => 'denied');
+      if(p !== 'granted') $('startErr').textContent = '방향 센서가 허용되지 않아 틸트와 방향 고정은 동작하지 않아요.';
+    }
+    window.addEventListener('deviceorientation', onOrient);
+  }catch(e){}
+  try{
+    if(!navigator.mediaDevices?.getUserMedia) throw new Error('nocam');
+    const st = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}});
+    F.stream = st; vid.srcObject = st; await vid.play().catch(()=>{});
+    $('start').classList.add('hide');
+    await buildLenses();
+    autoLens();
+    if(!F.isApp && !F.phone){ renderList(); renderPhone(); $('listSheet').classList.remove('hide'); }
+  }catch(e){
+    $('startErr').textContent = F.isApp ? '카메라를 켤 수 없어요. 폰 설정 → 애플리케이션 → CCTV 범위 보기 → 권한에서 카메라를 허용해주세요.'
+      : (location.protocol !== 'https:' ? '카메라는 https:// 주소에서만 켜져요.' : '카메라를 켤 수 없어요. 주소창 옆 자물쇠(또는 aA) 메뉴에서 카메라 허용을 확인해주세요.');
+    const b = $('startBtn'); b.textContent = '카메라 없이 보기';
+    b.onclick = () => $('start').classList.add('hide');
+  }
+  drawField();
+}
+
+function renderList(){
+  $('list').innerHTML = data.cameras.map(c => {
+    const on = cam()?.id === c.id;
+    const typ = c.type === 'ptz' ? 'PTZ' : c.type === 'varifocal' ? '가변' : '고정';
+    const lens = c.type === 'fixed'
+      ? `<div class="lens">${(c.lenses||[]).map((l, i) => `<button data-id="${esc(c.id)}" data-lens="${i}" class="${on && (F.sel?.lens||0) === i ? 'on' : ''}">${esc(l.mm)}mm · ${esc(l.h)}°</button>`).join('')}</div>`
+      : `<div class="lens"><button data-id="${esc(c.id)}" data-lens="0" class="${on ? 'on' : ''}">×1 ~ ×${esc(c.zoom)} · ${esc(c.lenses?.[0]?.h)}° ~ ${esc(c.lenses?.[c.lenses.length-1]?.h)}°</button></div>`;
+    return `<div class="item"><div class="nm">${esc(c.name || c.model)}<span class="badge">${typ}</span></div><div class="md">${esc(c.model)}</div>${lens}</div>`;
+  }).join('') || '<p class="help">등록된 카메라가 없어요. PC 관리 화면에서 추가해주세요.</p>';
+  const found = F.lenses.length ? F.lenses.map(x => `${x.label} ${x.h.toFixed(0)}°`).join(' · ')
+    : (F.native.length ? `앱이 읽은 카메라 ${F.native.map(x => '#' + x.id + ' ' + x.h.toFixed(0) + '°').join(' · ')} (전환은 안 돼요)` : '자동 감지 안 됨');
+  $('fovInfo').innerHTML = `지금 폰 카메라 화각 ${esc(F.phoneFov.toFixed(1))}° (${esc(F.fovSource)})<br>찾은 렌즈: ${esc(found)}`;
+}
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('button[data-id]'); if(!b) return;
+  const same = F.sel?.id === b.dataset.id;
+  F.sel = {id: b.dataset.id, lens: +b.dataset.lens}; store.set('sel', F.sel);
+  if(!same){ F.zoomU = 0; $('zoom').value = 0; }
+  $('listSheet').classList.add('hide');
+  F.manualLens = false; autoLens(); drawField();
+});
+$('camBtn').onclick = () => { renderList(); renderPhone(); $('listSheet').classList.remove('hide'); };
+function renderPhone(){
+  if(F.isApp) return;
+  $('phoneBox').classList.remove('hide');
+  $('phoneSel').innerHTML = (F.phone ? '' : '<option value="">기종을 골라주세요</option>') + PHONES.map(x => `<option value="${x.id}" ${F.phone?.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  $('phoneNote').textContent = F.phoneGuessed ? '(자동으로 찾았어요)' : '';
+}
+$('phoneSel').addEventListener('change', async () => {
+  F.phone = PHONES.find(x => x.id === $('phoneSel').value) || null; F.phoneGuessed = false;
+  store.set('phone', F.phone?.id || '');
+  F.native = webNative(); await buildLenses(); F.manualLens = false; autoLens(); renderList(); renderPhone(); drawField();
+});
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('.sheet').classList.add('hide'));
+$('zoom').addEventListener('input', () => { F.zoomU = $('zoom').value/1000; drawField(); });
+$('zoom').addEventListener('change', () => autoLens());
+$('lensBtn').onclick = () => {
+  if(F.lenses.length < 2) return;
+  F.manualLens = true;
+  openLens((F.lensIdx + 1) % F.lenses.length);
+};
+$('modeBtn').onclick = () => {
+  F.mode = F.mode === 'range' ? 'screen' : 'range';
+  $('modeBtn').innerHTML = F.mode === 'range' ? '범위<br>보기' : 'CCTV<br>화면';
+  $('modeBtn').classList.toggle('y', F.mode === 'screen');
+  $('lockBtn').classList.toggle('hide', F.mode === 'screen');
+  autoLens(); drawField();
+};
+$('lockBtn').onclick = () => {
+  if(F.anchor){ F.anchor = null; }
+  else {
+    if(!F.cur){ $('warn').textContent = '방향 센서 값을 아직 못 받았어요.'; $('warn').classList.remove('hide'); return; }
+    F.anchor = {yaw: yawOf(F.cur.f), elev: elevOf(F.cur.f)};
+  }
+  $('lockBtn').innerHTML = F.anchor ? '고정<br>풀기' : '방향<br>고정';
+  $('lockBtn').classList.toggle('y', !!F.anchor); drawField();
+};
+// 화면을 누르면 버튼 숨기기 / 보이기
+vid.addEventListener('click', () => { $('field').classList.toggle('clean'); const h = $('hint'); if(h) h.remove(); });
+$('startBtn').onclick = startField;
+const ro = new ResizeObserver(() => drawField()); ro.observe(ov);
+vid.addEventListener('loadedmetadata', drawField);
+
+// ================= 관리 화면 (PC) =================
+const A = {handle: null, dirty: false, editIdx: null};
+function aMsg(kind, text){ $('aMsg').innerHTML = text ? `<div class="msg ${kind}">${esc(text)}</div>` : ''; }
+function setDirty(v){ A.dirty = v; $('dirty').classList.toggle('hide', !v); }
+const typeName = t => t === 'ptz' ? 'PTZ' : t === 'varifocal' ? '가변 렌즈' : '고정 렌즈';
+
+function renderTable(){
+  $('cnt').textContent = `${data.cameras.length}대`;
+  $('tbody').innerHTML = data.cameras.map((c, i) => {
+    const L = c.lenses || [];
+    const fov = c.type === 'fixed'
+      ? L.map(l => `${esc(l.mm)}mm: ${esc(l.h)}° × ${esc(l.v)}°`).join('<br>')
+      : `광각 ${esc(L[0]?.h)}° × ${esc(L[0]?.v)}°<br>망원 ${esc(L[L.length-1]?.h)}° × ${esc(L[L.length-1]?.v)}°<br><span class="m">광학 ${esc(c.zoom)}×</span>`;
+    return `<tr><td><b>${esc(c.name)}</b><div class="m">${esc(c.model)}</div></td>
+      <td><span class="tag ${c.type === 'fixed' ? '' : 'ptz'}">${typeName(c.type)}</span></td>
+      <td>${fov}</td><td>${esc(c.tilt?.min)}° ~ ${esc(c.tilt?.max)}°</td>
+      <td class="act"><button class="btn s" data-up="${i}" ${i ? '' : 'disabled'} aria-label="위로">↑</button>
+      <button class="btn s" data-edit="${i}">편집</button> <button class="btn s" data-del="${i}">삭제</button></td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="m">카메라가 없어요. 스펙서 PDF를 넣어주세요.</td></tr>';
+}
+$('tbody').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  if(b.dataset.edit != null) openEditor(data.cameras[+b.dataset.edit], +b.dataset.edit);
+  if(b.dataset.up != null){ const i = +b.dataset.up; [data.cameras[i-1], data.cameras[i]] = [data.cameras[i], data.cameras[i-1]]; setDirty(true); renderTable(); }
+  if(b.dataset.del != null){
+    const i = +b.dataset.del;
+    if(b.dataset.sure){ data.cameras.splice(i, 1); setDirty(true); renderTable(); aMsg('info', '목록에서 뺐어요. 목록 파일을 저장하고 앱을 다시 빌드해야 폰에 반영돼요.'); }
+    else { b.dataset.sure = 1; b.textContent = '정말 삭제'; b.style.borderColor = 'var(--red)'; b.style.color = 'var(--red)'; }
+  }
+});
+
+function lensRow(l, label){
+  return `<div class="lrow"><input type="number" step="0.1" value="${esc(l.mm ?? '')}" aria-label="렌즈 mm" placeholder="${label || 'mm'}">
+    <input type="number" step="0.01" value="${esc(l.h ?? '')}" aria-label="수평 화각"><input type="number" step="0.01" value="${esc(l.v ?? '')}" aria-label="수직 화각">
+    <span>${esc(label || '')}</span><button aria-label="삭제" data-rm>×</button></div>`;
+}
+function syncEditorType(){
+  const t = $('eType').value, fixed = t === 'fixed';
+  $('zWrap').style.visibility = fixed ? 'hidden' : 'visible';
+  $('addLens').classList.toggle('hide', !fixed);
+  $('lensLbl').textContent = fixed ? '렌즈별 화각' : '줌 양 끝의 화각 (광각 끝, 망원 끝)';
+  const rows = [...$('lenses').querySelectorAll('.lrow')];
+  if(!fixed){
+    while(rows.length < 2){ $('lenses').insertAdjacentHTML('beforeend', lensRow({})); rows.push(1); }
+    [...$('lenses').querySelectorAll('.lrow')].forEach((r, i, all) => { r.querySelector('span').textContent = i === 0 ? '광각' : i === all.length-1 ? '망원' : ''; r.querySelector('[data-rm]').style.visibility = 'hidden'; });
+  } else [...$('lenses').querySelectorAll('.lrow')].forEach(r => { r.querySelector('span').textContent = ''; r.querySelector('[data-rm]').style.visibility = 'visible'; });
+}
+function openEditor(c, idx, note){
+  A.editIdx = idx; c = c || {type:'fixed', zoom:1, tilt:{min:0, max:90}, lenses:[{}]};
+  $('edTitle').textContent = idx == null ? '새 카메라 확인' : '카메라 편집';
+  $('edNote').innerHTML = note ? `<div class="msg info">${esc(note)}</div>` : '';
+  $('eName').value = c.name || ''; $('eModel').value = c.model || ''; $('eType').value = c.type || 'fixed';
+  $('eZoom').value = c.zoom || 1; $('eSensor').value = c.sensor || ''; $('eRes').value = c.resolution || '';
+  $('eTmin').value = c.tilt?.min ?? 0; $('eTmax').value = c.tilt?.max ?? 90;
+  $('lenses').innerHTML = (c.lenses?.length ? c.lenses : [{}]).map(l => lensRow(l)).join('');
+  syncEditorType();
+  $('editor').classList.remove('hide'); $('eName').focus();
+}
+$('eType').onchange = syncEditorType;
+$('addLens').onclick = () => $('lenses').insertAdjacentHTML('beforeend', lensRow({}));
+$('lenses').addEventListener('click', e => { if(e.target.closest('[data-rm]') && $('lenses').children.length > 1) e.target.closest('.lrow').remove(); });
+$('edCancel').onclick = () => $('editor').classList.add('hide');
+$('newBtn').onclick = () => openEditor(null, null);
+$('edSave').onclick = () => {
+  const n = v => v === '' ? null : parseFloat(v);
+  const lenses = [...$('lenses').querySelectorAll('.lrow')].map(r => { const [a, b, c] = r.querySelectorAll('input'); return {mm: n(a.value), h: n(b.value), v: n(c.value)}; })
+    .filter(l => l.h > 0 && l.v > 0);
+  const type = $('eType').value;
+  const c = {
+    id: '', name: $('eName').value.trim(), model: $('eModel').value.trim(), type,
+    sensor: $('eSensor').value.trim(), resolution: $('eRes').value.trim(),
+    zoom: type === 'fixed' ? 1 : (n($('eZoom').value) || 1),
+    tilt: {min: n($('eTmin').value) ?? 0, max: n($('eTmax').value) ?? 90}, lenses
+  };
+  if(!c.name && !c.model){ $('edNote').innerHTML = '<div class="msg err">이름이나 모델명을 넣어주세요.</div>'; return; }
+  if(!lenses.length || (type !== 'fixed' && lenses.length < 2)){ $('edNote').innerHTML = `<div class="msg err">${type === 'fixed' ? '렌즈 화각을 하나 이상' : '광각 끝과 망원 끝 화각을 모두'} 넣어주세요.</div>`; return; }
+  if(type === 'fixed') lenses.sort((a, b) => (a.mm||0) - (b.mm||0));
+  if(!c.name) c.name = c.model;
+  const base = (c.model || c.name).toLowerCase().replace(/^dhi?-/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cam';
+  if(A.editIdx != null) c.id = data.cameras[A.editIdx].id;
+  else { let id = base, k = 2; while(data.cameras.some(x => x.id === id)) id = base + '-' + k++; c.id = id; }
+  if(A.editIdx != null) data.cameras[A.editIdx] = c; else data.cameras.push(c);
+  setDirty(true); renderTable(); $('editor').classList.add('hide');
+  aMsg('info', `"${c.name}" 을(를) 목록에 반영했어요. 목록 파일을 저장해주세요.`);
+  nextQueued();
+};
+
+// PDF 읽기
+let pdfjsReady = null, queue = [];
+function loadPdfjs(){
+  if(pdfjsReady) return pdfjsReady;
+  pdfjsReady = new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    s.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; ok(pdfjsLib); };
+    s.onerror = () => { pdfjsReady = null; no(new Error('PDF 읽기 도구를 불러오지 못했어요. 인터넷 연결을 확인해주세요.')); };
+    document.head.appendChild(s);
+  });
+  return pdfjsReady;
+}
+async function pdfText(file){
+  const lib = await loadPdfjs();
+  const doc = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise;
+  let out = '';
+  for(let p = 1; p <= Math.min(doc.numPages, 6); p++){
+    const tc = await (await doc.getPage(p)).getTextContent();
+    for(const it of tc.items) out += it.str + (it.hasEOL ? '\n' : ' ');
+    out += '\n';
+  }
+  return out;
+}
+async function handleFiles(files){
+  const pdfs = [...files].filter(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name));
+  if(!pdfs.length){ aMsg('err', 'PDF 파일만 넣을 수 있어요.'); return; }
+  aMsg('info', `스펙서 ${pdfs.length}개를 읽는 중…`);
+  for(const f of pdfs){
+    try{
+      const txt = await pdfText(f);
+      if(txt.replace(/\s/g, '').length < 50){ queue.push({c: {name: f.name.replace(/\.pdf$/i, '')}, note: `${f.name}: 글자를 읽을 수 없는 PDF(스캔본)예요. 값을 직접 넣어주세요.`}); continue; }
+      const p = parseSpec(txt);
+      const dup = data.cameras.findIndex(x => x.model && x.model === p.model);
+      p.name = f.name.replace(/\.pdf$/i, '');
+      queue.push({c: p, idx: dup >= 0 ? dup : null, note: `${f.name}에서 읽었어요. 값을 확인하고 "목록에 반영"을 눌러주세요.` + (p.note ? ' ' + p.note : '') + (dup >= 0 ? ' 같은 모델이 이미 있어서 그 항목을 고치는 걸로 열었어요.' : '')});
+    }catch(e){ queue.push({c: {name: f.name.replace(/\.pdf$/i, '')}, note: `${f.name}: ${e.message || '읽기 실패'} 값을 직접 넣어주세요.`}); }
+  }
+  aMsg('', ''); nextQueued();
+}
+function nextQueued(){
+  const q = queue.shift(); if(!q) return;
+  if(q.idx != null){ q.c.id = data.cameras[q.idx].id; }
+  openEditor(q.c, q.idx ?? null, q.note + (queue.length ? ` (남은 스펙서 ${queue.length}개)` : ''));
+}
+$('pdfIn').onchange = e => { handleFiles(e.target.files); e.target.value = ''; };
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => handleFiles(e.dataTransfer.files));
+
+// 목록 파일 열기 / 저장
+function fileStateText(){ $('fileState').textContent = A.handle ? `열린 파일: ${A.handle.name} — 저장하면 이 파일에 바로 써요.` : (location.protocol === 'file:' ? '아직 목록 파일을 열지 않았어요.' : ''); }
+function acceptList(j, name){
+  if(!j || !Array.isArray(j.cameras)) throw new Error('카메라 목록 파일이 아니에요.');
+  data = j; setDirty(false); renderTable(); fileStateText();
+  aMsg('ok', `${name || '목록 파일'}에서 ${j.cameras.length}대를 불러왔어요.`);
+}
+$('openList').onclick = async () => {
+  try{
+    if(window.showOpenFilePicker){
+      const [h] = await window.showOpenFilePicker({types:[{description:'카메라 목록', accept:{'application/json':['.json']}}]});
+      const j = JSON.parse(await (await h.getFile()).text());
+      A.handle = h; acceptList(j, h.name);
+    } else {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+      inp.onchange = async () => { try{ acceptList(JSON.parse(await inp.files[0].text()), inp.files[0].name); }catch(e){ aMsg('err', e.message); } };
+      inp.click();
+    }
+  }catch(e){ if(e.name !== 'AbortError') aMsg('err', e.message || '파일을 열지 못했어요.'); }
+};
+$('saveList').onclick = async () => {
+  const d = new Date();
+  data.updated = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const text = JSON.stringify(data, null, 1);
+  try{
+    if(!A.handle && window.showSaveFilePicker)
+      A.handle = await window.showSaveFilePicker({suggestedName:'cameras.json', types:[{description:'카메라 목록', accept:{'application/json':['.json']}}]});
+    if(A.handle){
+      const w = await A.handle.createWritable(); await w.write(text); await w.close();
+      setDirty(false); fileStateText();
+      aMsg('ok', `${A.handle.name}에 ${data.cameras.length}대를 저장했어요. 이제 Android Studio에서 APK를 다시 만들면 돼요.`);
+      return;
+    }
+  }catch(e){ if(e.name === 'AbortError') return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
+  a.download = 'cameras.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  setDirty(false);
+  aMsg('info', '다운로드 폴더에 cameras.json 으로 저장했어요. app\\src\\main\\assets 폴더의 같은 파일에 덮어써주세요.');
+};
+window.addEventListener('beforeunload', e => { if(A.dirty){ e.preventDefault(); e.returnValue = ''; } });
+
+// ================= 화면 전환 =================
+async function route(){
+  const h = location.hash.slice(1);
+  const wantAdmin = h === 'admin' || (!h && !isMobile);
+  $('field').classList.toggle('hide', wantAdmin || false);
+  $('admin').classList.toggle('hide', !(wantAdmin && !isMobile));
+  $('mobileOnly').classList.toggle('hide', !(wantAdmin && isMobile));
+  if(wantAdmin && isMobile) $('field').classList.add('hide');
+  $('toAdmin').classList.toggle('hide', isMobile);
+  if(wantAdmin && !isMobile){ renderTable(); }
+  else if(!wantAdmin){ requestAnimationFrame(drawField); }
+}
+(async () => {
+  const loaded = await loadCameras();
+  if(loaded) data = loaded;
+  else { data = {updated:'', cameras:[]}; aMsg('info', '먼저 위쪽 "목록 파일 열기"로 app\\src\\main\\assets\\cameras.json 을 열어주세요.'); }
+  fileStateText();
+  window.addEventListener('hashchange', route);
+  if(!F.isApp && location.protocol === 'https:' && 'serviceWorker' in navigator){ try{ navigator.serviceWorker.register('sw.js').catch(()=>{}); }catch(e){} }
+  route();
+})();
+}
+</script>
+</body>
+</html>
