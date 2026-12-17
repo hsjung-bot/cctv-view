@@ -53,6 +53,9 @@ button{cursor:pointer}
 #zoomBox.off{visibility:hidden}
 #zoom{flex:1;min-height:60px;width:36px;writing-mode:vertical-lr;direction:rtl;accent-color:var(--y);margin:0}
 #zoomLbl{font-size:13px;font-weight:700;text-align:center;line-height:1.2;text-shadow:0 1px 3px #000;font-variant-numeric:tabular-nums}
+#modeSeg{display:flex;flex-direction:column;width:76px;border:1px solid #ffffff38;border-radius:14px;overflow:hidden;background:#000000a0}
+#modeSeg button{border:0;background:none;color:#fff;font-size:14px;line-height:1.2;padding:8px 2px;min-height:44px}
+#modeSeg button.on{background:var(--y);color:#111;font-weight:700}
 #rightCol .chip{width:76px;padding:8px 4px;font-size:14px;border-radius:14px}
 #warn{position:absolute;left:50%;top:12px;max-width:52vw;transform:translateX(-50%);z-index:3;background:#000000b0;border:1px solid var(--y);color:var(--y);border-radius:10px;padding:5px 12px;font-size:13px;line-height:1.35;text-align:center;white-space:nowrap}
 .arw{position:absolute;z-index:3;background:#000000b0;color:#fff;border:1px solid #ffc40099;border-radius:10px;padding:5px 10px;font-size:14px;font-weight:700;white-space:nowrap;pointer-events:none}
@@ -99,7 +102,7 @@ button{cursor:pointer}
     <div class="tilt"><span id="tiltVal">--°</span><span id="tiltSub">틸트</span></div>
   </div>
   <div id="rightCol" class="side">
-    <button class="chip" id="modeBtn">범위<br>보기</button>
+    <div id="modeSeg" role="group" aria-label="보기 방식"><button data-m="range" class="on">범위</button><button data-m="screen">실제<br>화면</button></div>
     <button class="chip hide" id="lensBtn" aria-label="폰 렌즈 바꾸기">1×</button>
     <div id="zoomBox" class="off">
       <span id="zoomLbl"></span>
@@ -468,19 +471,52 @@ async function openLens(i){
   const L = F.lenses[i]; if(!L || i === F.lensIdx) return;
   try{
     if(F.stream) F.stream.getTracks().forEach(t => t.stop());
-    const st = await navigator.mediaDevices.getUserMedia({audio:false, video:{deviceId:{exact: L.deviceId}, width:{ideal:1920}, height:{ideal:1080}}});
+    const st = await getCam({deviceId:{exact: L.deviceId}, width:{ideal:1920}, height:{ideal:1080}});
     F.stream = st; vid.srcObject = st; await vid.play().catch(()=>{});
     F.lensIdx = i; F.phoneFov = L.h; F.fovSource = F.isApp ? '자동' : '기종 목록';
   }catch(e){
     // 실패하면 기본 카메라로 되돌려요
     try{
-      const st = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}});
+      const st = await getCam({facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}});
       F.stream = st; vid.srcObject = st; await vid.play().catch(()=>{});
     }catch(e2){}
     await buildLenses();
   }
   updateLensBtn(); drawField();
 }
+// 카메라 열기: 실제 줌 제어도 함께 요청하고, 거절되면 일반 카메라로 열어요
+async function getCam(video){
+  if(!/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && navigator.mediaDevices.getSupportedConstraints?.().zoom){
+    try{ return await navigator.mediaDevices.getUserMedia({audio:false, video:{...video, zoom:true}}); }catch(e){}
+  }
+  return navigator.mediaDevices.getUserMedia({audio:false, video});
+}
+// 폰 카메라의 실제 줌 범위 (지원 안 하면 null)
+function zoomCaps(){
+  try{
+    const t = F.stream && F.stream.getVideoTracks()[0];
+    const c = t && t.getCapabilities && t.getCapabilities();
+    if(t !== F.nzTrack){ F.nzTrack = t; F.nzApplied = 1; F.nzBusy = false; }
+    return c && c.zoom && c.zoom.max > 1 ? c.zoom : null;
+  }catch(e){ return null; }
+}
+// 실제 줌을 원하는 배율로 맞춰요 (겹쳐 부르지 않게 하나씩)
+function setNativeZoom(z){
+  const caps = zoomCaps(); if(!caps) return;
+  z = Math.max(Math.max(1, caps.min || 1), Math.min(caps.max, z));
+  F.nzWant = z;
+  if(F.nzBusy || Math.abs(z - F.nzApplied) < 0.02) return;
+  F.nzBusy = true;
+  const t = F.nzTrack;
+  t.applyConstraints({advanced:[{zoom: z}]}).then(() => {
+    try{ F.nzApplied = (t.getSettings().zoom) || z; }catch(e){ F.nzApplied = z; }
+  }).catch(() => {}).finally(() => {
+    F.nzBusy = false;
+    if(Math.abs(F.nzWant - F.nzApplied) >= 0.02) setNativeZoom(F.nzWant);
+    drawField();
+  });
+}
+
 // CCTV 범위가 다 들어오는 렌즈 중 가장 좁은 것(화질이 가장 좋은 것)을 골라요
 function autoLens(){
   if(F.manualLens || F.lenses.length < 2) return;
@@ -550,14 +586,19 @@ function drawField(){
   if(F.mode === 'screen'){
     // CCTV 화면 모드: 폰 화면을 확대해서 CCTV가 보는 장면처럼
     const k = Math.max(1, Math.tan(sw*R/2) / th);
-    vid.style.transform = k > 1.001 ? `scale(${k})` : '';
+    // 실제 카메라 줌을 먼저 쓰고, 모자란 만큼만 화면 확대
+    const caps = zoomCaps();
+    if(caps) setNativeZoom(k);
+    const css = k / (caps ? F.nzApplied : 1);
+    vid.style.transform = css > 1.001 ? `scale(${css})` : '';
     const hh = Math.min(H/2, Fpx*k*tv);
     if(hh < H/2 - 1) svg += `<path fill="#000" fill-opacity=".6" d="M0,0H${W}V${cy-hh}H0Z M0,${cy+hh}H${W}V${H}H0Z"/>`;
     svg += `<path stroke="#ffc400" stroke-width="2" d="M0,${cy-hh}H${W}M0,${cy+hh}H${W}"/>`;
     if(k <= 1.001) warnText = `CCTV가 폰 카메라보다 넓어요<br>화면 밖 좌우 +${Math.round((fv.h - sw)/2)}° 더 보여요`;
-    else if(k > 8) warnText = `확대 ×${k.toFixed(1)} · 화질은 실제보다 흐려요`;
+    else if(css > 3) warnText = `화면 확대 ×${css.toFixed(1)} · 화질은 실제보다 흐려요`;
   } else {
     vid.style.transform = '';
+    if(zoomCaps() && F.nzApplied !== 1) setNativeZoom(1);
     // 범위 모드: CCTV 범위 테두리를 폰 화면에 투영
     const P = F.cur || {f:[0,1,0], r:[1,0,0], u:[0,0,1]};
     const C = F.anchor ? cctvFrame(F.anchor.yaw, F.anchor.elev) : P;
@@ -607,6 +648,7 @@ function drawField(){
   ov.setAttribute('viewBox', `0 0 ${W} ${H}`);
   ov.innerHTML = svg;
   if(warnText){ warn.innerHTML = warnText; warn.classList.remove('hide'); } else warn.classList.add('hide');
+  $('lockBtn').classList.toggle('hide', F.mode !== 'range' || !(F.anchor || fv.h > sw + 0.5 || fv.v > sh + 0.5));
 
   $('camName').textContent = c.name || c.model;
   $('camSub').textContent = c.type === 'fixed' ? `${fv.mm ?? '-'}mm · ${Math.round(fv.h)}°×${Math.round(fv.v)}°` : `수평 ${fv.h.toFixed(1)}° · 수직 ${fv.v.toFixed(1)}°`;
@@ -657,7 +699,7 @@ async function startField(){
   }catch(e){}
   try{
     if(!navigator.mediaDevices?.getUserMedia) throw new Error('nocam');
-    const st = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}});
+    const st = await getCam({facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}});
     F.stream = st; vid.srcObject = st; await vid.play().catch(()=>{});
     $('start').classList.add('hide');
     await buildLenses();
@@ -728,7 +770,7 @@ async function lensCheckIfNeeded(force){
     const b = backs[i];
     try{
       if(F.stream) F.stream.getTracks().forEach(t => t.stop());
-      const st = await navigator.mediaDevices.getUserMedia({audio:false, video:{deviceId:{exact: b.deviceId}, width:{ideal:1920}, height:{ideal:1080}}});
+      const st = await getCam({deviceId:{exact: b.deviceId}, width:{ideal:1920}, height:{ideal:1080}});
       F.stream = st; vid.srcObject = st; await vid.play().catch(()=>{});
     }catch(e){ continue; }
     $('lcStep').textContent = `렌즈 확인 ${i+1} / ${backs.length}`;
@@ -741,7 +783,7 @@ async function lensCheckIfNeeded(force){
   store.set('lensmap', map);
   if(F.stream) F.stream.getTracks().forEach(t => t.stop());
   try{
-    const st = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}});
+    const st = await getCam({facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}});
     F.stream = st; vid.srcObject = st; await vid.play().catch(()=>{});
   }catch(e){}
   F.lensIdx = -1; await buildLenses(); F.manualLens = false; autoLens(); drawField();
@@ -755,11 +797,10 @@ $('lensBtn').onclick = () => {
   F.manualLens = true;
   openLens((F.lensIdx + 1) % F.lenses.length);
 };
-$('modeBtn').onclick = () => {
-  F.mode = F.mode === 'range' ? 'screen' : 'range';
-  $('modeBtn').innerHTML = F.mode === 'range' ? '범위<br>보기' : 'CCTV<br>화면';
-  $('modeBtn').classList.toggle('y', F.mode === 'screen');
-  $('lockBtn').classList.toggle('hide', F.mode === 'screen');
+$('modeSeg').onclick = e => {
+  const b = e.target.closest('button[data-m]'); if(!b || b.dataset.m === F.mode) return;
+  F.mode = b.dataset.m;
+  $('modeSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.m === F.mode));
   autoLens(); drawField();
 };
 $('lockBtn').onclick = () => {
