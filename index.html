@@ -61,6 +61,12 @@ button{cursor:pointer}
 #arU{left:50%;top:70px;transform:translateX(-50%)}
 #arD{left:50%;bottom:40px;transform:translateX(-50%)}
 #vid{transform-origin:50% 50%;transition:transform .12s linear}
+#field.checking #ov,#field.checking #warn,#field.checking #hint,#field.checking .arw{visibility:hidden}
+#lensCheck{position:absolute;inset:0;z-index:7;display:flex;align-items:flex-end;justify-content:center;padding:12px;pointer-events:none}
+.lcCard{pointer-events:auto;background:#000000c8;border:1px solid var(--y);border-radius:16px;padding:12px 16px;text-align:center;max-width:560px}
+.lcCard p{margin:6px 0 10px;font-size:14px}
+#lcBtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+#lcBtns .chip{min-width:72px}
 #rotate{display:none;position:absolute;inset:0;z-index:9;background:#0b0c0d;color:#fff;place-items:center;text-align:center;font-size:18px;line-height:1.6}
 @media (orientation:portrait){#rotate{display:grid}}
 #hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;font-size:12px;opacity:.75;text-shadow:0 1px 3px #000;white-space:nowrap;pointer-events:none}
@@ -104,6 +110,13 @@ button{cursor:pointer}
   </div>
   <div id="warn" class="hide"></div>
   <div id="arL" class="arw hide"></div><div id="arR" class="arw hide"></div><div id="arU" class="arw hide"></div><div id="arD" class="arw hide"></div>
+  <div id="lensCheck" class="hide">
+    <div class="lcCard">
+      <b id="lcStep">렌즈 확인</b>
+      <p>지금 화면은 폰 기본 카메라의 몇 배와 같나요?<br><small>가장 넓게 보이면 0.6×, 평소 화면이면 1×, 확대돼 보이면 3× 이상이에요.</small></p>
+      <div id="lcBtns"></div>
+    </div>
+  </div>
   <div id="rotate"><div><div style="font-size:40px">⟳</div>폰을 가로로 돌려주세요<br><small style="opacity:.7">아이폰은 화면 회전 잠금을 풀어주세요</small></div></div>
   <div id="hint">화면을 누르면 버튼을 숨기거나 다시 보여줘요</div>
   <div id="start">
@@ -120,6 +133,8 @@ button{cursor:pointer}
     <div id="phoneBox" class="hide" style="margin:0 4px 8px">
       <label for="phoneSel" style="margin:0 0 4px">내 폰 기종 <span id="phoneNote" style="opacity:.7"></span></label>
       <select id="phoneSel" style="width:100%;padding:11px;border-radius:10px;border:1px solid #ffffff30;background:#0b0c0d;color:#fff;font-size:16px"></select>
+      <button class="chip" id="lcRedo" style="margin-top:8px;width:100%">렌즈 다시 확인 (0.6× 찾기)</button>
+      <p class="help" id="lcMsg"></p>
     </div>
     <div id="list"></div>
     <p class="help" id="fovInfo" style="margin-top:14px"></p>
@@ -355,15 +370,33 @@ try{
 F.isApp = !!(window.AndroidCam && window.AndroidCam.backCameras);
 const eqFov = mm => 2*Math.atan(17.31/mm)/R;   // 4:3 센서 긴 쪽 화각
 const PHONES = [
-  {id:'s25u', name:'갤럭시 S25 울트라', code:/SM-S938/, uw:13, main:23, tele:[67, 111]},
-  {id:'s24u', name:'갤럭시 S24 울트라', code:/SM-S928/, uw:13, main:23, tele:[67, 111]},
-  {id:'s23u', name:'갤럭시 S23 울트라', code:/SM-S918/, uw:13, main:23, tele:[69, 230]},
-  {id:'s2x',  name:'갤럭시 S23·S24·S25 (일반·플러스)', code:/SM-S9(1|2|3)[16]/, uw:13, main:24, tele:[70]},
-  {id:'zfold',name:'갤럭시 Z 폴드·플립', code:/SM-F/, uw:13, main:23, tele:[]},
-  {id:'ga',   name:'갤럭시 A·M 시리즈', code:/SM-[AM]/, uw:13, main:26, tele:[]},
-  {id:'ip16pro', name:'아이폰 15 Pro Max·16 Pro', uw:13, main:24, tele:[120]},
-  {id:'ip15pro', name:'아이폰 15 Pro', uw:13, main:24, tele:[77]},
-  {id:'ip',   name:'아이폰 (일반·Plus)', uw:13, main:26, tele:[]},
+  // 갤럭시 S (코드는 모델 번호 앞부분, 초점거리는 35mm 환산 대략값)
+  {id:'s26u', name:'갤럭시 S26 울트라',      code:/SM-S948/, uw:13, main:23, tele:[69, 111]},
+  {id:'s26',  name:'갤럭시 S26·S26+',        code:/SM-S94[27]/, uw:13, main:24, tele:[67]},
+  {id:'s25u', name:'갤럭시 S25 울트라',      code:/SM-S938/, uw:13, main:24, tele:[67, 111]},
+  {id:'s25',  name:'갤럭시 S25·S25+',        code:/SM-S93[16]/, uw:13, main:24, tele:[67]},
+  {id:'s25e', name:'갤럭시 S25 엣지',        code:/SM-S937/, uw:13, main:24, tele:[]},
+  {id:'s25fe',name:'갤럭시 S25 FE',          code:/SM-S731/, uw:13, main:24, tele:[75]},
+  {id:'s24u', name:'갤럭시 S24 울트라',      code:/SM-S928/, uw:13, main:24, tele:[67, 111]},
+  {id:'s24',  name:'갤럭시 S24·S24+',        code:/SM-S92[16]/, uw:13, main:24, tele:[67]},
+  {id:'s24fe',name:'갤럭시 S24 FE',          code:/SM-S721/, uw:13, main:24, tele:[75]},
+  {id:'s23u', name:'갤럭시 S23 울트라',      code:/SM-S918/, uw:13, main:23, tele:[69, 230]},
+  {id:'s23',  name:'갤럭시 S23·S23+',        code:/SM-S91[16]/, uw:13, main:24, tele:[70]},
+  {id:'s23fe',name:'갤럭시 S23 FE',          code:/SM-S711/, uw:13, main:24, tele:[75]},
+  // 갤럭시 Z
+  {id:'zf8u', name:'갤럭시 Z 폴드8 울트라',  uw:13, main:23, tele:[67]},
+  {id:'zf8',  name:'갤럭시 Z 폴드8',         uw:13, main:24, tele:[]},
+  {id:'zp8',  name:'갤럭시 Z 플립8',         uw:13, main:24, tele:[]},
+  {id:'zf7',  name:'갤럭시 Z 폴드7',         code:/SM-F966/, uw:12, main:24, tele:[67]},
+  {id:'zp7',  name:'갤럭시 Z 플립7·플립7 FE', code:/SM-F76[16]/, uw:13, main:24, tele:[]},
+  {id:'zf6',  name:'갤럭시 Z 폴드6 이하',    code:/SM-F9[0-5]/, uw:13, main:23, tele:[66]},
+  {id:'zp6',  name:'갤럭시 Z 플립6 이하',    code:/SM-F7[0-4]/, uw:13, main:23, tele:[]},
+  {id:'ga',   name:'갤럭시 A·M 시리즈',      code:/SM-[AM]/, uw:13, main:26, tele:[]},
+  // 아이폰
+  {id:'ip17pro', name:'아이폰 17 Pro·Pro Max', uw:13, main:24, tele:[100]},
+  {id:'ip16pro', name:'아이폰 15 Pro Max·16 Pro·16 Pro Max', uw:13, main:24, tele:[120]},
+  {id:'ip15pro', name:'아이폰 15 Pro',        uw:13, main:24, tele:[77]},
+  {id:'ip',   name:'아이폰 일반·Plus·Air (14~17)', uw:13, main:26, tele:[]},
   {id:'etc',  name:'기타 / 모름', uw:13, main:26, tele:[]}
 ];
 F.phone = PHONES.find(x => x.id === store.get('phone', '')) || null;
@@ -405,6 +438,10 @@ async function buildLenses(){
         nat = F.native.find(x => x.id === 'uw');
       } else if(/telephoto|망원/i.test(lb)){
         nat = F.native.find(x => x.id === 'tele0');
+      } else if(/camera2?\s*(\d+)/i.test(lb) && store.get('lensmap', null)){
+        // 갤럭시: 처음 한 번 "렌즈 확인"에서 고른 결과를 써요
+        const n = /camera2?\s*(\d+)/i.exec(lb)[1], kind = store.get('lensmap', {})[n];
+        nat = kind ? F.native.find(x => x.id === kind) : null;
       } else if(/camera2?\s*0\b/i.test(lb) || (/back|후면/i.test(lb) && !/camera2?\s*\d/i.test(lb)) || (backs.length === 1 && backs[0] === d)){
         nat = F.native.find(x => x.id === 'main');    // 기본(1×) 카메라
       }
@@ -626,6 +663,7 @@ async function startField(){
     await buildLenses();
     autoLens();
     if(!F.isApp && !F.phone){ renderList(); renderPhone(); $('listSheet').classList.remove('hide'); }
+    else await lensCheckIfNeeded();
   }catch(e){
     $('startErr').textContent = F.isApp ? '카메라를 켤 수 없어요. 폰 설정 → 애플리케이션 → CCTV 범위 보기 → 권한에서 카메라를 허용해주세요.'
       : (location.protocol !== 'https:' ? '카메라는 https:// 주소에서만 켜져요.' : '카메라를 켤 수 없어요. 주소창 옆 자물쇠(또는 aA) 메뉴에서 카메라 허용을 확인해주세요.');
@@ -662,12 +700,53 @@ function renderPhone(){
   $('phoneBox').classList.remove('hide');
   $('phoneSel').innerHTML = (F.phone ? '' : '<option value="">기종을 골라주세요</option>') + PHONES.map(x => `<option value="${x.id}" ${F.phone?.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
   $('phoneNote').textContent = F.phoneGuessed ? '(자동으로 찾았어요)' : '';
+  $('lcRedo').classList.toggle('hide', !/android/i.test(navigator.userAgent));
 }
 $('phoneSel').addEventListener('change', async () => {
   F.phone = PHONES.find(x => x.id === $('phoneSel').value) || null; F.phoneGuessed = false;
   store.set('phone', F.phone?.id || '');
   F.native = webNative(); await buildLenses(); F.manualLens = false; autoLens(); renderList(); renderPhone(); drawField();
+  if(F.phone && !store.get('lensmap', null)){ $('listSheet').classList.add('hide'); await lensCheckIfNeeded(); }
 });
+
+// ---- 갤럭시 웹: 처음 한 번 렌즈 확인 ----
+async function androidBacks(){
+  try{
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    return devs.map(d => ({d, m: /camera2?\s*(\d+).*(back|rear)/i.exec(d.label || '')})).filter(x => x.m).map(x => ({deviceId: x.d.deviceId, n: x.m[1]}));
+  }catch(e){ return []; }
+}
+async function lensCheckIfNeeded(force){
+  if(F.isApp || !F.phone) return;
+  if(!force && store.get('lensmap', null)) return;
+  const backs = await androidBacks();
+  if(backs.length < 2){ if(force) { $('lcMsg').textContent = '이 폰은 브라우저에 후면 카메라를 하나만 보여줘서 렌즈를 바꿀 수 없어요.'; } return; }
+  const kinds = F.native.slice().sort((a, b) => b.h - a.h);   // 넓은 순: 0.6×, 1×, 3×…
+  const map = {};
+  const box = $('lensCheck'); box.classList.remove('hide'); $('field').classList.add('checking');
+  for(let i = 0; i < backs.length; i++){
+    const b = backs[i];
+    try{
+      if(F.stream) F.stream.getTracks().forEach(t => t.stop());
+      const st = await navigator.mediaDevices.getUserMedia({audio:false, video:{deviceId:{exact: b.deviceId}, width:{ideal:1920}, height:{ideal:1080}}});
+      F.stream = st; vid.srcObject = st; await vid.play().catch(()=>{});
+    }catch(e){ continue; }
+    $('lcStep').textContent = `렌즈 확인 ${i+1} / ${backs.length}`;
+    const btns = $('lcBtns');
+    btns.innerHTML = kinds.map(k => `<button class="chip y" data-k="${k.id}">${esc(zoomName(k.h))}</button>`).join('') + '<button class="chip" data-k="">모르겠어요</button>';
+    const pick = await new Promise(res => btns.onclick = e => { const t = e.target.closest('button[data-k]'); if(t) res(t.dataset.k); });
+    if(pick) map[b.n] = pick;
+  }
+  box.classList.add('hide'); $('field').classList.remove('checking');
+  store.set('lensmap', map);
+  if(F.stream) F.stream.getTracks().forEach(t => t.stop());
+  try{
+    const st = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}});
+    F.stream = st; vid.srcObject = st; await vid.play().catch(()=>{});
+  }catch(e){}
+  F.lensIdx = -1; await buildLenses(); F.manualLens = false; autoLens(); drawField();
+}
+$('lcRedo').onclick = () => { $('listSheet').classList.add('hide'); lensCheckIfNeeded(true); };
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('.sheet').classList.add('hide'));
 $('zoom').addEventListener('input', () => { F.zoomU = $('zoom').value/1000; drawField(); });
 $('zoom').addEventListener('change', () => autoLens());
