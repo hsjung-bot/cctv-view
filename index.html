@@ -36,6 +36,7 @@ button{cursor:pointer}
 <style>
 #field{position:fixed;inset:0;background:#0b0c0d;color:#fff;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#1b1d20}
+#vid{touch-action:none}
 #ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .chip{background:#000000a0;border:1px solid #ffffff38;color:#fff;border-radius:999px;padding:8px 14px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .chip.y{background:var(--y);color:#111;border-color:var(--y);font-weight:700}
@@ -121,7 +122,7 @@ button{cursor:pointer}
     </div>
   </div>
   <div id="rotate"><div><div style="font-size:40px">⟳</div>폰을 가로로 돌려주세요<br><small style="opacity:.7">아이폰은 화면 회전 잠금을 풀어주세요</small></div></div>
-  <div id="hint">화면을 누르면 버튼을 숨기거나 다시 보여줘요</div>
+  <div id="hint">두 손가락으로 줌 · 화면을 누르면 버튼 숨기기</div>
   <div id="start">
     <div>
       <div class="stripe"></div>
@@ -812,8 +813,30 @@ $('lockBtn').onclick = () => {
   $('lockBtn').innerHTML = F.anchor ? '고정<br>풀기' : '방향<br>고정';
   $('lockBtn').classList.toggle('y', !!F.anchor); drawField();
 };
+// 두 손가락으로 줌 (핀치)
+const P = {d0:0, z0:1, until:0};
+function pinchDist(t){ return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); }
+function canZoom(c){ return c && c.type !== 'fixed' && (c.zoom||1) > 1; }
+vid.addEventListener('touchstart', e => {
+  if(e.touches.length === 2){ e.preventDefault(); const c = cam(); if(!canZoom(c)){ P.d0 = 0; return; } P.d0 = pinchDist(e.touches); P.z0 = curZoom(c); P.until = Date.now() + 500; }
+}, {passive:false});
+vid.addEventListener('touchmove', e => {
+  if(e.touches.length !== 2) return;
+  e.preventDefault();
+  const c = cam(); if(!P.d0 || !canZoom(c)) return;
+  const Z = Math.max(1, c.zoom || 1);
+  const z = Math.min(Z, Math.max(1, P.z0 * pinchDist(e.touches) / P.d0));
+  F.zoomU = Math.log(z) / Math.log(Z);
+  $('zoom').value = Math.round(F.zoomU * 1000);
+  P.until = Date.now() + 500;
+  drawField();
+}, {passive:false});
+vid.addEventListener('touchend', e => {
+  if(P.d0 && e.touches.length < 2){ P.d0 = 0; P.until = Date.now() + 500; autoLens(); }
+});
+document.addEventListener('gesturestart', e => e.preventDefault());
 // 화면을 누르면 버튼 숨기기 / 보이기
-vid.addEventListener('click', () => { $('field').classList.toggle('clean'); const h = $('hint'); if(h) h.remove(); });
+vid.addEventListener('click', () => { if(Date.now() < P.until) return; $('field').classList.toggle('clean'); const h = $('hint'); if(h) h.remove(); });
 $('startBtn').onclick = startField;
 const ro = new ResizeObserver(() => drawField()); ro.observe(ov);
 vid.addEventListener('loadedmetadata', drawField);
